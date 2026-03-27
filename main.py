@@ -8,6 +8,7 @@ import json
 import logging
 import os
 from contextlib import asynccontextmanager
+from typing import Optional
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request, BackgroundTasks
@@ -16,6 +17,7 @@ from pydantic import BaseModel
 
 from commslayer_client import CommslayerClient, Ticket, TicketReply
 from cs_agent import CSAgent
+from airbnb_review_agent import AirbnbReviewAgent
 
 load_dotenv()
 
@@ -42,6 +44,7 @@ app = FastAPI(
 
 commslayer = CommslayerClient()
 agent = CSAgent()
+review_agent = AirbnbReviewAgent()
 
 
 # ── Webhook endpoint ─────────────────────────────────────────────────────────
@@ -146,6 +149,85 @@ async def process_ticket_manually(req: ManualTicketRequest):
         return result
     except Exception as exc:
         logger.error(f"Error processing ticket {req.ticket_id}: {exc}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+# ── Airbnb review endpoints ───────────────────────────────────────────────────
+
+class ReviewAnalyzeRequest(BaseModel):
+    review_text: str
+    guest_name: Optional[str] = None
+    star_rating: Optional[int] = None
+
+
+class ReviewRespondRequest(BaseModel):
+    review_text: str
+    guest_name: Optional[str] = None
+    property_name: Optional[str] = None
+    star_rating: Optional[int] = None
+
+
+class ReviewProcessRequest(BaseModel):
+    review_text: str
+    guest_name: Optional[str] = None
+    property_name: Optional[str] = None
+    star_rating: Optional[int] = None
+
+
+@app.post("/reviews/analyze")
+async def analyze_review(req: ReviewAnalyzeRequest):
+    """
+    Analyze the sentiment and key themes of an Airbnb guest review.
+    Returns structured sentiment data: overall sentiment, score, themes,
+    praise/complaint points, and improvement suggestions.
+    """
+    try:
+        analysis = review_agent.analyze_review(
+            review_text=req.review_text,
+            guest_name=req.guest_name,
+            star_rating=req.star_rating,
+        )
+        return analysis
+    except Exception as exc:
+        logger.error(f"Error analyzing review: {exc}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.post("/reviews/respond")
+async def respond_to_review(req: ReviewRespondRequest):
+    """
+    Generate a professional host response to an Airbnb guest review.
+    The response is personalized, warm, and addresses specific review content.
+    """
+    try:
+        host_response = review_agent.write_response(
+            review_text=req.review_text,
+            guest_name=req.guest_name,
+            property_name=req.property_name,
+            star_rating=req.star_rating,
+        )
+        return {"host_response": host_response}
+    except Exception as exc:
+        logger.error(f"Error generating review response: {exc}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.post("/reviews/process")
+async def process_review(req: ReviewProcessRequest):
+    """
+    Full pipeline: analyze a guest review AND generate a ready-to-post host response.
+    Returns the full analysis plus the suggested host response.
+    """
+    try:
+        result = review_agent.process_review(
+            review_text=req.review_text,
+            guest_name=req.guest_name,
+            property_name=req.property_name,
+            star_rating=req.star_rating,
+        )
+        return result
+    except Exception as exc:
+        logger.error(f"Error processing review: {exc}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(exc))
 
 
